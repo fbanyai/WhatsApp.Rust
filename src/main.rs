@@ -12,7 +12,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Icon as WindowIcon, Window, WindowBuilder};
-use tauri_winrt_notification::Toast;
+use toast::Toasts;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon as TrayImage, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use url::Url;
@@ -29,6 +29,8 @@ use winreg::enums::HKEY_CURRENT_USER;
 use wry::http::Request;
 use wry::{NewWindowResponse, WebContext, WebViewBuilder};
 
+mod toast;
+
 const APP_NAME: &str = "WhatsApp";
 const APP_USER_MODEL_ID: &str = "WhatsAppTray.App";
 const START_URL: &str = "https://web.whatsapp.com/";
@@ -44,6 +46,18 @@ enum UserEvent {
     Show,
     Quit,
     ToastClicked(u64, String),
+    ShowToast {
+        id: u64,
+        nonce: String,
+        tag: String,
+        title: String,
+        body: String,
+    },
+    CloseToast {
+        id: u64,
+        nonce: String,
+        tag: String,
+    },
     TitleChanged(String),
 }
 
@@ -184,6 +198,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .with_menu_on_left_click(false)
         .build()?;
 
+    let mut toasts = Toasts::new(proxy.clone());
     let tray_proxy = proxy.clone();
     TrayIconEvent::set_event_handler(Some(move |event| {
         if let TrayIconEvent::Click {
@@ -220,6 +235,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let _ = webview
                         .evaluate_script(&format!("window.__whatsappTrayClick({id}, {nonce})"));
                 }
+            }
+            Event::UserEvent(UserEvent::ShowToast {
+                id,
+                nonce,
+                tag,
+                title,
+                body,
+            }) => toasts.show(id, &nonce, &tag, &title, &body),
+            Event::UserEvent(UserEvent::CloseToast { id, nonce, tag }) => {
+                toasts.close(id, &nonce, &tag)
             }
             Event::UserEvent(UserEvent::TitleChanged(title)) => {
                 let _ = tray.set_tooltip(Some(tooltip_for_title(&title)));
@@ -290,27 +315,26 @@ fn handle_ipc(request: &Request<String>, proxy: &EventLoopProxy<UserEvent>) {
     let Ok(message) = serde_json::from_str::<Value>(request.body()) else {
         return;
     };
-    if message["type"] != "notification" {
-        return;
-    }
     let (Some(id), Some(nonce)) = (message["id"].as_u64(), message["nonce"].as_str()) else {
         return;
     };
-    let nonce = nonce.to_owned();
-    let title = message["title"].as_str().unwrap_or_default();
-    let body = message["body"].as_str().unwrap_or_default();
-    let toast_proxy = proxy.clone();
-    let result = Toast::new(APP_USER_MODEL_ID)
-        .title(title)
-        .text1(body)
-        .on_activated(move |_| {
-            let _ = toast_proxy.send_event(UserEvent::ToastClicked(id, nonce.clone()));
-            Ok(())
-        })
-        .show();
-    if let Err(error) = result {
-        eprintln!("Cannot show the toast: {error}");
-    }
+    let text = |field: &str| message[field].as_str().unwrap_or_default().to_owned();
+    let event = match message["type"].as_str() {
+        Some("notification") => UserEvent::ShowToast {
+            id,
+            nonce: nonce.to_owned(),
+            tag: text("tag"),
+            title: text("title"),
+            body: text("body"),
+        },
+        Some("close") => UserEvent::CloseToast {
+            id,
+            nonce: nonce.to_owned(),
+            tag: text("tag"),
+        },
+        _ => return,
+    };
+    let _ = proxy.send_event(event);
 }
 
 fn icon_rgba() -> Vec<u8> {

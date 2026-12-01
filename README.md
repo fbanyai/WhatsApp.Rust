@@ -123,4 +123,8 @@ Nobody has tested the UI by hand with a real WhatsApp login yet. The known limit
 
 ## Disclaimer
 
-This project is not affiliated with, endorsed by, or connected to WhatsApp or Meta. WhatsApp is a trademark of its owner. The project has no license file yet.
+This project is not affiliated with, endorsed by, or connected to WhatsApp or Meta. WhatsApp is a trademark of its owner.
+
+## License
+
+[MIT](LICENSE)

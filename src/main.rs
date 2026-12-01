@@ -1,0 +1,260 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::error::Error;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::Value;
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::window::{Icon as WindowIcon, Window, WindowBuilder};
+use tauri_winrt_notification::Toast;
+use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::{Icon as TrayImage, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use url::Url;
+use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+use winreg::RegKey;
+use winreg::enums::HKEY_CURRENT_USER;
+use wry::http::Request;
+use wry::{NewWindowResponse, WebContext, WebViewBuilder};
+
+const APP_NAME: &str = "WhatsApp";
+const APP_USER_MODEL_ID: &str = "WhatsAppTray.App";
+const START_URL: &str = "https://web.whatsapp.com/";
+const PAGE_HOST: &str = "web.whatsapp.com";
+const NOTIFY_SCRIPT: &str = include_str!("notify.js");
+const ICON_SIZE: u32 = 32;
+
+enum UserEvent {
+    Show,
+    Quit,
+    ToastClicked(u64, String),
+    TitleChanged(String),
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        show_error(&error.to_string());
+        std::process::exit(1);
+    }
+}
+
+fn show_error(message: &str) {
+    let text = wide(message);
+    let title = wide(APP_NAME);
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let data_dir =
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?)
+            .join("whatsapp-tray");
+    register_app_user_model_id()?;
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let window = WindowBuilder::new()
+        .with_title(APP_NAME)
+        .with_inner_size(LogicalSize::new(1200.0, 800.0))
+        .with_window_icon(Some(WindowIcon::from_rgba(
+            icon_rgba(),
+            ICON_SIZE,
+            ICON_SIZE,
+        )?))
+        .build(&event_loop)?;
+
+    let mut web_context = WebContext::new(Some(data_dir));
+    let ipc_proxy = proxy.clone();
+    let title_proxy = proxy.clone();
+    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+        .with_url(START_URL)
+        .with_initialization_script(NOTIFY_SCRIPT)
+        .with_ipc_handler(move |request| handle_ipc(&request, &ipc_proxy))
+        .with_document_title_changed_handler(move |title| {
+            let _ = title_proxy.send_event(UserEvent::TitleChanged(title));
+        })
+        .with_navigation_handler(|url| open_if_external(&url))
+        .with_new_window_req_handler(|url, _features| {
+            open_in_browser(&url);
+            NewWindowResponse::Deny
+        })
+        .build(&window)?;
+
+    let show_item = MenuItem::new("Show WhatsApp", true, None);
+    let quit_item = MenuItem::new("Quit", true, None);
+    let menu = Menu::new();
+    menu.append_items(&[&show_item, &quit_item])?;
+    let show_id = show_item.id().clone();
+    let quit_id = quit_item.id().clone();
+
+    let tray = TrayIconBuilder::new()
+        .with_icon(TrayImage::from_rgba(icon_rgba(), ICON_SIZE, ICON_SIZE)?)
+        .with_tooltip(APP_NAME)
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .build()?;
+
+    let tray_proxy = proxy.clone();
+    TrayIconEvent::set_event_handler(Some(move |event| {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } = event
+        {
+            let _ = tray_proxy.send_event(UserEvent::Show);
+        }
+    }));
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+        let message = if event.id == show_id {
+            UserEvent::Show
+        } else if event.id == quit_id {
+            UserEvent::Quit
+        } else {
+            return;
+        };
+        let _ = proxy.send_event(message);
+    })));
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => window.set_visible(false),
+            Event::UserEvent(UserEvent::Show) => show_window(&window),
+            Event::UserEvent(UserEvent::ToastClicked(id, nonce)) => {
+                show_window(&window);
+                if let Ok(nonce) = serde_json::to_string(&nonce) {
+                    let _ = webview
+                        .evaluate_script(&format!("window.__whatsappTrayClick({id}, {nonce})"));
+                }
+            }
+            Event::UserEvent(UserEvent::TitleChanged(title)) => {
+                let _ = tray.set_tooltip(Some(tooltip_for_title(&title)));
+            }
+            Event::UserEvent(UserEvent::Quit) => *control_flow = ControlFlow::Exit,
+            _ => {}
+        }
+    })
+}
+
+fn register_app_user_model_id() -> Result<(), Box<dyn Error>> {
+    let path = format!(r"Software\Classes\AppUserModelId\{APP_USER_MODEL_ID}");
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(path)?;
+    key.set_value("DisplayName", &APP_NAME)?;
+    Ok(())
+}
+
+fn show_window(window: &Window) {
+    window.set_visible(true);
+    window.set_minimized(false);
+    window.set_focus();
+}
+
+fn tooltip_for_title(title: &str) -> String {
+    let unread = title
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(')'))
+        .and_then(|(count, _)| count.parse::<u32>().ok())
+        .filter(|count| *count > 0);
+    match unread {
+        Some(count) => format!("{APP_NAME} - {count} unread"),
+        None => APP_NAME.to_owned(),
+    }
+}
+
+fn is_whatsapp_host(host: &str) -> bool {
+    ["whatsapp.com", "whatsapp.net"]
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+fn open_if_external(url: &str) -> bool {
+    let Ok(parsed) = Url::parse(url) else {
+        return false;
+    };
+    if matches!(parsed.scheme(), "https" | "http")
+        && parsed.host_str().is_some_and(is_whatsapp_host)
+    {
+        return true;
+    }
+    open_in_browser(url);
+    false
+}
+
+fn open_in_browser(url: &str) {
+    let is_web_url =
+        Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "https" | "http"));
+    if is_web_url && let Err(error) = open::that(url) {
+        eprintln!("Cannot open {url} in the default browser: {error}");
+    }
+}
+
+fn handle_ipc(request: &Request<String>, proxy: &EventLoopProxy<UserEvent>) {
+    let uri = request.uri();
+    if uri.scheme_str() != Some("https") || uri.host() != Some(PAGE_HOST) {
+        return;
+    }
+    let Ok(message) = serde_json::from_str::<Value>(request.body()) else {
+        return;
+    };
+    if message["type"] != "notification" {
+        return;
+    }
+    let (Some(id), Some(nonce)) = (message["id"].as_u64(), message["nonce"].as_str()) else {
+        return;
+    };
+    let nonce = nonce.to_owned();
+    let title = message["title"].as_str().unwrap_or_default();
+    let body = message["body"].as_str().unwrap_or_default();
+    let toast_proxy = proxy.clone();
+    let result = Toast::new(APP_USER_MODEL_ID)
+        .title(title)
+        .text1(body)
+        .on_activated(move |_| {
+            let _ = toast_proxy.send_event(UserEvent::ToastClicked(id, nonce.clone()));
+            Ok(())
+        })
+        .show();
+    if let Err(error) = result {
+        eprintln!("Cannot show the toast: {error}");
+    }
+}
+
+fn icon_rgba() -> Vec<u8> {
+    let center = (ICON_SIZE as f32 - 1.0) / 2.0;
+    let radius = ICON_SIZE as f32 / 2.0 - 1.0;
+    let mut pixels = Vec::with_capacity((ICON_SIZE * ICON_SIZE * 4) as usize);
+    for y in 0..ICON_SIZE {
+        for x in 0..ICON_SIZE {
+            let dx = x as f32 - center;
+            let dy = y as f32 - center;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let pixel = if distance > radius {
+                [0, 0, 0, 0]
+            } else if distance < radius * 0.45 && distance > radius * 0.25 {
+                [255, 255, 255, 255]
+            } else {
+                [37, 160, 82, 255]
+            };
+            pixels.extend_from_slice(&pixel);
+        }
+    }
+    pixels
+}

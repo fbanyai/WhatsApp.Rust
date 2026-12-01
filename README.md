@@ -119,7 +119,7 @@ The project has no unit tests. It targets Windows only.
 
 ## Limits
 
-Nobody has tested the UI by hand with a real WhatsApp login yet. The known limits and the open items are in [TODO.md](TODO.md).
+The main flows passed a manual test with a real WhatsApp login on 2026-12-01. The known limits and the open items are in [TODO.md](TODO.md).
 
 ## Disclaimer
 

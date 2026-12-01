@@ -2,14 +2,15 @@
 
 ## Manual test
 
-These tests need a real WhatsApp login. Nobody has done them yet.
+The user did these tests on 2026-12-01 with a real WhatsApp login.
 
-- [ ] Sign in with the QR code. Check that the login survives a restart.
-- [ ] Get a real toast. Check that the app name is "WhatsApp". Check that a click shows the window and opens the chat.
-- [ ] Test the tray left click and the tray menu.
-- [ ] Test close-to-tray and the tooltip unread count.
-- [ ] Test that external links open in the default browser.
-- [ ] Check in `src/notify.js` that a toast click opens the chat and that the page gets the `close` event. This edit came after the review.
+- [x] Sign in with the QR code. The login survives a restart.
+- [x] A real toast appears with the name "WhatsApp" while the window is hidden in the tray.
+- [x] A click on the toast shows the window and opens the chat. This covers the `src/notify.js` edit that came after the review.
+- [x] The tray menu item "Quit" stops the app.
+- [x] The tooltip shows the unread count.
+- [x] An external link opens in the default browser.
+- [ ] Test the tray left click and the menu item "Show WhatsApp". The user did not report on these.
 - [x] Start test of the release executable (2026-12-01): the window title, the WebView2 profile folder, and the registry entry are correct.
 
 ## Known limits
@@ -21,7 +22,6 @@ The adversarial review found these limits.
 - [ ] A click on a toast in the Action Center can do nothing after the toast left the screen. The app has no COM activator. Not tested.
 - [ ] `about:blank` and `blob:` new-window requests are denied with no fallback, for example a PDF in a blob tab. Not tested.
 - [ ] The app has no single-instance guard. A second launch gives two tray icons and two toasts for each message.
-- [ ] WhatsApp Web can use `ServiceWorkerRegistration.showNotification`. The script does not cover that path. Not tested.
 
 ## Not built
 

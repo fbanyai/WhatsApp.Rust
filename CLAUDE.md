@@ -39,6 +39,6 @@ The project has no unit tests. Run the two checks before each change is final.
 - An adversarial review passed after one fix round. The checks and a 10-second start test pass.
 - After the review, one low finding was fixed in `src/notify.js`: a toast click dispatches `click`, then calls `close()`. The refuter did not see this edit.
 - The release build passes. The release executable started with the window title "WhatsApp", the WebView2 profile folder, and the registry entry for the toast name.
-- Nobody has tested the UI by hand with a real login.
+- The user tested by hand with a real login: QR login, restart, toast, toast click, tooltip count, external link. All passed.
 - The user ran `git init`. The user chose `main` for the first commits. There is no `dev` branch.
 - Open items and known limits are in `TODO.md`.

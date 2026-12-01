@@ -21,7 +21,17 @@ The adversarial review found these limits.
 - [ ] Runtime errors after startup (toast failure, browser open failure) go only to stderr. A release build does not show stderr. A log file is a possible fix.
 - [ ] A click on a toast in the Action Center can do nothing after the toast left the screen. The app has no COM activator. Not tested.
 - [ ] `about:blank` and `blob:` new-window requests are denied with no fallback, for example a PDF in a blob tab. Not tested.
-- [ ] The app has no single-instance guard. A second launch gives two tray icons and two toasts for each message.
+- [ ] Low, not proven: a second start with no foreground right (Task Scheduler, a background launcher) shows the first window, but it can stay behind the active app and only flash in the taskbar.
+- [ ] Low, not proven: a second start in the few milliseconds after "Quit" can exit with code 0 while the first instance also exits. Then no app runs.
+- [ ] Note: an instance of a build older than the single-instance guard has no mutex. A new build next to it is a separate instance until the old process stops. This is a one-time effect.
+
+## Open tests
+
+- [x] Two-instance run test with the release build (2026-12-01): the second start exited with code 0 in 54 ms. The hidden window of the first instance came to the foreground. One process stayed.
+
+## Deploy and ops
+
+- No SQL, env var, or migration step. Build the new executable and replace the old one. Stop the old process first (see the note above).
 
 ## Not built
 

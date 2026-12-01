@@ -11,6 +11,7 @@ This is an unofficial wrapper. It has no relation to WhatsApp or Meta.
 - The tray tooltip shows the unread count, for example "WhatsApp - 3 unread".
 - The login survives a restart. You scan the QR code only one time.
 - Links to other sites open in your default browser.
+- A second start shows the window of the app that already runs.
 - The release executable is one file of about 1.5 MB. It opens no console window.
 
 ## Prerequisites
@@ -58,6 +59,7 @@ cargo run
 | Click a toast                     | The window shows and the chat opens.                    |
 | Hold the pointer on the tray icon | The tooltip shows the unread count.                     |
 | Click a link to a different site  | The link opens in your default browser.                 |
+| Start the app a second time       | The window of the first instance shows.                 |
 
 ### Sign out or reset
 
@@ -85,6 +87,8 @@ graph LR
 - Each page load has a nonce, so an old toast cannot click a new notification.
 - At start, the app registers the AppUserModelID `WhatsAppTray.App` under `HKCU\Software\Classes\AppUserModelId\`. This gives the toast the name "WhatsApp".
 - The app reads the unread count from the page title, for example `(3) WhatsApp`.
+- At start, the app creates the named mutex `Local\WhatsAppTray.App.Instance`. If the mutex exists, the app is a second instance.
+- The first instance creates the named event `Local\WhatsAppTray.App.Show`. A second start signals this event and exits. The first instance then shows its window.
 - The tray icon is generated in code. The project has no image files.
 
 ### Navigation rules
@@ -114,7 +118,7 @@ The project has no unit tests. It targets Windows only.
 | `cargo` is not found                                      | The terminal is older than the Rust installation. Open a new terminal.                                                           |
 | A message box shows an error at start, then the app exits | `LOCALAPPDATA` is not set, the registry write failed, or WebView2 Runtime is not installed. Read the text in the message box.    |
 | No toast appears                                          | Check that Windows notifications are on for "WhatsApp" in Settings > System > Notifications. Check that "Do not disturb" is off. |
-| Two tray icons and double toasts                          | The app runs two times. Select "Quit" on one of the tray icons.                                                                  |
+| "WhatsApp is already running but does not respond"        | The first instance hangs or is in an error state. Stop `whatsapp-tray.exe` in Task Manager, then start the app again.            |
 | The page asks for the QR code again                       | The phone removed the linked device, or the profile folder was deleted. Scan the QR code again.                                  |
 
 ## Limits

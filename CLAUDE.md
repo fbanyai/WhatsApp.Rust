@@ -32,6 +32,7 @@ The project has no unit tests. Run the two checks before each change is final.
 - JSON-encode each page-controlled string before it goes into evaluated script.
 - Pass only `http` and `https` URLs to `open`.
 - Keep the WebView2 profile in `%LOCALAPPDATA%\whatsapp-tray\`.
+- Keep the app single-instance through the named mutex and event. Do not find the window by its title.
 
 ## Session note: 2026-12-01
 
@@ -42,3 +43,10 @@ The project has no unit tests. Run the two checks before each change is final.
 - The user tested by hand with a real login: QR login, restart, toast, toast click, tooltip count, external link. All passed.
 - The user ran `git init`. The user chose `main` for the first commits. There is no `dev` branch.
 - Open items and known limits are in `TODO.md`.
+
+## Session note: 2026-12-01 (single instance)
+
+- Built a single-instance guard in `src/main.rs`: the mutex `Local\WhatsAppTray.App.Instance` and the auto-reset event `Local\WhatsAppTray.App.Show`. A second start signals the event and exits with code 0. If the first instance does not answer in about 1 second, a message box shows and the exit code is 1. `Cargo.toml` has more `windows-sys` features and no new crate.
+- The review failed the first version on one medium finding: a failure of the best-effort call `AllowSetForegroundWindow` stopped the signal. The builder fixed it and the recheck passed. The checks and `cargo build` pass.
+- The two-instance run test passed with the release build: the second start exited with code 0, and the hidden first window came to the foreground.
+- Branch: `feat/single-instance`.

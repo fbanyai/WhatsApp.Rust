@@ -1,8 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::error::Error;
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::Value;
 use tao::dpi::LogicalSize;
@@ -13,7 +16,14 @@ use tauri_winrt_notification::Toast;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon as TrayImage, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use url::Url;
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, HANDLE};
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent,
+    WaitForSingleObject,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MB_OK, MessageBoxW,
+};
 use winreg::RegKey;
 use winreg::enums::HKEY_CURRENT_USER;
 use wry::http::Request;
@@ -25,6 +35,10 @@ const START_URL: &str = "https://web.whatsapp.com/";
 const PAGE_HOST: &str = "web.whatsapp.com";
 const NOTIFY_SCRIPT: &str = include_str!("notify.js");
 const ICON_SIZE: u32 = 32;
+const INSTANCE_MUTEX_NAME: &str = r"Local\WhatsAppTray.App.Instance";
+const SHOW_EVENT_NAME: &str = r"Local\WhatsAppTray.App.Show";
+const SIGNAL_RETRIES: u32 = 10;
+const SIGNAL_RETRY_DELAY: Duration = Duration::from_millis(100);
 
 enum UserEvent {
     Show,
@@ -58,7 +72,68 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn os_error(function: &str) -> Box<dyn Error> {
+    format!("{function} failed: {}", io::Error::last_os_error()).into()
+}
+
+fn is_second_instance() -> Result<bool, Box<dyn Error>> {
+    let name = wide(INSTANCE_MUTEX_NAME);
+    // The handle is never closed: the mutex must live as long as the process.
+    let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if mutex.is_null() {
+        return Err(os_error("CreateMutexW"));
+    }
+    Ok(io::Error::last_os_error().raw_os_error() == Some(ERROR_ALREADY_EXISTS as i32))
+}
+
+fn signal_first_instance() -> Result<(), Box<dyn Error>> {
+    let name = wide(SHOW_EVENT_NAME);
+    let mut event: HANDLE = std::ptr::null_mut();
+    for _ in 0..SIGNAL_RETRIES {
+        event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
+        if !event.is_null() {
+            break;
+        }
+        thread::sleep(SIGNAL_RETRY_DELAY);
+    }
+    if event.is_null() {
+        return Err(
+            "WhatsApp is already running but does not respond. Close it and start it again.".into(),
+        );
+    }
+    // Best effort: this call fails by design when this process may not set the foreground.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    let result = if unsafe { SetEvent(event) } == 0 {
+        Err(os_error("SetEvent"))
+    } else {
+        Ok(())
+    };
+    unsafe { CloseHandle(event) };
+    result
+}
+
+fn listen_for_second_instance(proxy: EventLoopProxy<UserEvent>) -> Result<(), Box<dyn Error>> {
+    let name = wide(SHOW_EVENT_NAME);
+    let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+    if event.is_null() {
+        return Err(os_error("CreateEventW"));
+    }
+    // A raw handle is not Send, so the thread gets its address as an integer.
+    let event = event as isize;
+    thread::spawn(move || {
+        while unsafe { WaitForSingleObject(event as HANDLE, INFINITE) } == 0 {
+            if proxy.send_event(UserEvent::Show).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
+    if is_second_instance()? {
+        return signal_first_instance();
+    }
     let data_dir =
         PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?)
             .join("whatsapp-tray");
@@ -66,6 +141,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    listen_for_second_instance(proxy.clone())?;
 
     let window = WindowBuilder::new()
         .with_title(APP_NAME)

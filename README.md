@@ -8,6 +8,7 @@ This is an unofficial wrapper. It has no relation to WhatsApp or Meta.
 
 - The close button hides the window to the system tray. The app continues to run and to receive messages.
 - Native Windows toasts show new messages. A click on a toast opens the chat.
+- A new message in a chat replaces the earlier toast of that chat, when WhatsApp Web gives both the same tag.
 - The tray tooltip shows the unread count, for example "WhatsApp - 3 unread".
 - The login survives a restart. You scan the QR code only one time.
 - Links to other sites open in your default browser.
@@ -83,7 +84,11 @@ graph LR
 - `src/main.rs` creates the window (`tao`), the WebView2 view (`wry`), and the tray icon (`tray-icon`).
 - `src/notify.js` runs at page start. It replaces `window.Notification` and sends each notification to Rust over wry IPC.
 - Rust accepts IPC only from the origin `https://web.whatsapp.com`.
-- Rust shows the toast with `tauri-winrt-notification`. A click on the toast calls the `onclick` of the page notification.
+- `src/toast.rs` shows the toast through direct WinRT calls with the `windows` crate. A click on the toast calls the `onclick` of the page notification.
+- The toast key is 16 hex characters from a hash of the page tag. If the tag is empty, the key comes from the nonce and the id. Windows limits the tag length, so the page tag never goes to Windows directly.
+- A new notification with the same non-empty tag replaces the earlier toast, on the screen and in the Action Center. Notifications with no tag stack.
+- `notification.close()` removes the toast. A close from a notification that does not own the toast does nothing.
+- The title is cut at 200 characters and the body at 1000 characters. Rust builds the toast XML through the DOM, so the page cannot add markup.
 - Each page load has a nonce, so an old toast cannot click a new notification.
 - At start, the app registers the AppUserModelID `WhatsAppTray.App` under `HKCU\Software\Classes\AppUserModelId\`. This gives the toast the name "WhatsApp".
 - The app reads the unread count from the page title, for example `(3) WhatsApp`.

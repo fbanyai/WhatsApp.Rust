@@ -17,7 +17,6 @@ The user did these tests on 2026-12-01 with a real WhatsApp login.
 
 The adversarial review found these limits.
 
-- [ ] Toast `tag` is sent but not used, and `close()` does not remove a toast. Several messages in one chat give stacked toasts.
 - [ ] Runtime errors after startup (toast failure, browser open failure) go only to stderr. A release build does not show stderr. A log file is a possible fix.
 - [ ] A click on a toast in the Action Center can do nothing after the toast left the screen. The app has no COM activator. Not tested.
 - [ ] `about:blank` and `blob:` new-window requests are denied with no fallback, for example a PDF in a blob tab. Not tested.
@@ -27,11 +26,20 @@ The adversarial review found these limits.
 
 ## Open tests
 
+Toast tag and `close()` (branch `feat/toast-tag`). No run test was possible, because the app of the user was in operation.
+
+- [x] A toast still appears with the name "WhatsApp". The user confirmed this on 2026-12-01 with the release build.
+- [x] A click on the toast still shows the window and opens the chat. Confirmed.
+- [x] Two messages in one chat give one toast, not two. Confirmed.
+- [x] A toast goes away when the chat is read in the app. Confirmed, so WhatsApp Web calls `close()`.
+- [x] WhatsApp Web uses one tag for each chat. The one-toast result shows this.
+- [x] Windows accepts the 16-character toast key and the group name on the Windows build of the user. The toast result shows this.
+
 - [x] Two-instance run test with the release build (2026-12-01): the second start exited with code 0 in 54 ms. The hidden window of the first instance came to the foreground. One process stayed.
 
 ## Deploy and ops
 
-- No SQL, env var, or migration step. Build the new executable and replace the old one. Stop the old process first (see the note above).
+- No SQL, env var, or migration step. Build the new executable and replace the old one. Stop the old process first (see the note above). This is valid for the toast tag change too.
 
 ## Not built
 

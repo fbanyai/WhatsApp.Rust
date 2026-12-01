@@ -5,7 +5,7 @@ Unofficial Windows tray wrapper for WhatsApp Web. No relation to WhatsApp or Met
 ## Stack
 
 - Rust edition 2024, Windows 11 only. Needs WebView2 Runtime and the Visual Studio C++ build tools.
-- Crates: tao, wry, tray-icon, tauri-winrt-notification, open, serde_json, url, winreg, windows-sys.
+- Crates: tao, wry, tray-icon, windows, open, serde_json, url, winreg, windows-sys.
 
 ## Commands
 
@@ -21,6 +21,7 @@ The project has no unit tests. Run the two checks before each change is final.
 ## File map
 
 - `src/main.rs`: window, tray, navigation rules, IPC, toasts, registry.
+- `src/toast.rs`: the `Toasts` struct. Shows, replaces, and closes toasts through WinRT.
 - `src/notify.js`: injected at page start. Replaces `window.Notification`.
 - `README.md`: user docs. `TODO.md`: open items.
 
@@ -33,6 +34,8 @@ The project has no unit tests. Run the two checks before each change is final.
 - Pass only `http` and `https` URLs to `open`.
 - Keep the WebView2 profile in `%LOCALAPPDATA%\whatsapp-tray\`.
 - Keep the app single-instance through the named mutex and event. Do not find the window by its title.
+- Never pass a page tag to Windows directly. Use the hashed toast key.
+- Build toast XML through the DOM. Do not format page text into XML.
 
 ## Session note: 2026-12-01
 
@@ -50,3 +53,11 @@ The project has no unit tests. Run the two checks before each change is final.
 - The review failed the first version on one medium finding: a failure of the best-effort call `AllowSetForegroundWindow` stopped the signal. The builder fixed it and the recheck passed. The checks and `cargo build` pass.
 - The two-instance run test passed with the release build: the second start exited with code 0, and the hidden first window came to the foreground.
 - Branch: `feat/single-instance`.
+
+## Session note: 2026-12-01 (toast tag)
+
+- Built `src/toast.rs`: toasts honour the notification `tag` and `close()`. A new toast with the same non-empty tag replaces the earlier one. The crate `tauri-winrt-notification` is replaced by `windows` 0.62.2.
+- The review failed the first version on one medium finding (`close()` of an older notification removed the newer toast) and 3 low findings. The builder fixed all 4 and the recheck passed. The checks and `cargo build` pass.
+- The user tested the release build by hand: toast, toast click, one toast for each chat, and toast removal when the chat is read. All passed.
+- WhatsApp Web uses one notification tag for each chat and calls `close()` when the chat is read.
+- Branch: `feat/toast-tag`.

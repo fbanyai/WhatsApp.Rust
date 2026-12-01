@@ -1,0 +1,126 @@
+# WhatsApp Tray
+
+A small Rust app for Windows 11 that shows WhatsApp Web in its own window, hides to the system tray, and shows native toasts for new messages.
+
+This is an unofficial wrapper. It has no relation to WhatsApp or Meta.
+
+## Features
+
+- The close button hides the window to the system tray. The app continues to run and to receive messages.
+- Native Windows toasts show new messages. A click on a toast opens the chat.
+- The tray tooltip shows the unread count, for example "WhatsApp - 3 unread".
+- The login survives a restart. You scan the QR code only one time.
+- Links to other sites open in your default browser.
+- The release executable is one file of about 1.5 MB. It opens no console window.
+
+## Prerequisites
+
+- Windows 11.
+- [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it.
+- [Rust](https://rustup.rs/) 1.85 or later, because the project uses edition 2024. The project was built with Rust 1.100.1.
+- The Visual Studio C++ build tools (the "Desktop development with C++" workload).
+
+## Installation
+
+There is no installer. Build the executable from the source.
+
+1. Open a terminal in the project folder.
+2. Build the release executable:
+
+   ```powershell
+   cargo build --release
+   ```
+
+3. Find the executable at `target\release\whatsapp-tray.exe`.
+4. Copy the executable to a folder of your choice. It needs no other files.
+
+## Quick start
+
+1. Run `whatsapp-tray.exe`. A window with the title "WhatsApp" shows a QR code.
+2. Open WhatsApp on your phone and scan the QR code. Your chats appear.
+3. Click the close button. The window goes away and a green icon stays in the system tray.
+4. Left-click the tray icon to show the window again.
+
+To run a debug build from the source, use this command:
+
+```powershell
+cargo run
+```
+
+## Usage
+
+| Action                            | Result                                                  |
+| --------------------------------- | ------------------------------------------------------- |
+| Click the close button            | The window hides to the tray. The app continues to run. |
+| Left-click the tray icon          | The window shows and gets the focus.                    |
+| Right-click the tray icon         | The menu opens: "Show WhatsApp" and "Quit".             |
+| Select "Quit"                     | The app stops. This is the only way to stop it.         |
+| Click a toast                     | The window shows and the chat opens.                    |
+| Hold the pointer on the tray icon | The tooltip shows the unread count.                     |
+| Click a link to a different site  | The link opens in your default browser.                 |
+
+### Sign out or reset
+
+The app keeps its WebView2 profile (the login, the cache, the cookies) in `%LOCALAPPDATA%\whatsapp-tray\`.
+
+1. Select "Quit" in the tray menu.
+2. Delete the folder `%LOCALAPPDATA%\whatsapp-tray\`.
+3. Start the app again. It shows a new QR code.
+
+## How it works
+
+```mermaid
+graph LR
+    A[WhatsApp Web page] -->|new Notification| B[src/notify.js]
+    B -->|wry IPC| C[src/main.rs]
+    C --> D[Windows toast]
+    D -->|click| C
+    C -->|show window, call onclick| A
+```
+
+- `src/main.rs` creates the window (`tao`), the WebView2 view (`wry`), and the tray icon (`tray-icon`).
+- `src/notify.js` runs at page start. It replaces `window.Notification` and sends each notification to Rust over wry IPC.
+- Rust accepts IPC only from the origin `https://web.whatsapp.com`.
+- Rust shows the toast with `tauri-winrt-notification`. A click on the toast calls the `onclick` of the page notification.
+- Each page load has a nonce, so an old toast cannot click a new notification.
+- At start, the app registers the AppUserModelID `WhatsAppTray.App` under `HKCU\Software\Classes\AppUserModelId\`. This gives the toast the name "WhatsApp".
+- The app reads the unread count from the page title, for example `(3) WhatsApp`.
+- The tray icon is generated in code. The project has no image files.
+
+### Navigation rules
+
+| Request                                                              | Result                        |
+| -------------------------------------------------------------------- | ----------------------------- |
+| Navigation to `web.whatsapp.com`, `*.whatsapp.com`, `*.whatsapp.net` | Stays in the window.          |
+| Navigation to a different `http` or `https` host                     | Opens in the default browser. |
+| A link that asks for a new window (`http` or `https`, each host)     | Opens in the default browser. |
+| Other schemes (`file:`, `javascript:`, `blob:` in a new window)      | Blocked.                      |
+
+## Development
+
+Run these checks before a change is final:
+
+```powershell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+The project has no unit tests. It targets Windows only.
+
+## Troubleshooting
+
+| Problem                                                   | Cause and solution                                                                                                               |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo` is not found                                      | The terminal is older than the Rust installation. Open a new terminal.                                                           |
+| A message box shows an error at start, then the app exits | `LOCALAPPDATA` is not set, the registry write failed, or WebView2 Runtime is not installed. Read the text in the message box.    |
+| No toast appears                                          | Check that Windows notifications are on for "WhatsApp" in Settings > System > Notifications. Check that "Do not disturb" is off. |
+| Two tray icons and double toasts                          | The app runs two times. Select "Quit" on one of the tray icons.                                                                  |
+| The page asks for the QR code again                       | The phone removed the linked device, or the profile folder was deleted. Scan the QR code again.                                  |
+
+## Limits
+
+Nobody has tested the UI by hand with a real WhatsApp login yet. The known limits and the open items are in [TODO.md](TODO.md).
+
+## Disclaimer
+
+This project is not affiliated with, endorsed by, or connected to WhatsApp or Meta. WhatsApp is a trademark of its owner. The project has no license file yet.

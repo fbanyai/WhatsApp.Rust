@@ -22,6 +22,7 @@ The project has no unit tests. Run the two checks before each change is final.
 
 - `src/main.rs`: window, tray, navigation rules, IPC, toasts, registry.
 - `src/toast.rs`: the `Toasts` struct. Shows, replaces, and closes toasts through WinRT.
+- `src/download.rs`: download handlers. Tests the source, cleans the file name, shows the `Save As` dialog.
 - `src/notify.js`: injected at page start. Replaces `window.Notification`.
 - `README.md`: user docs. `TODO.md`: open items.
 
@@ -36,6 +37,10 @@ The project has no unit tests. Run the two checks before each change is final.
 - Keep the app single-instance through the named mutex and event. Do not find the window by its title.
 - Never pass a page tag to Windows directly. Use the hashed toast key.
 - Build toast XML through the DOM. Do not format page text into XML.
+- Permit a download only from a `blob:` URL with the origin `https://web.whatsapp.com`, or from an `https` WhatsApp host.
+- Let the user select the download path in the `Save As` dialog. Do not save a download with no dialog.
+- Never use a page file name before `safe_file_name` cleans it.
+- Replace an existing file only through the overwrite prompt of the dialog.
 
 ## Session note: 2026-12-01
 
@@ -61,3 +66,12 @@ The project has no unit tests. Run the two checks before each change is final.
 - The user tested the release build by hand: toast, toast click, one toast for each chat, and toast removal when the chat is read. All passed.
 - WhatsApp Web uses one notification tag for each chat and calls `close()` when the chat is read.
 - Branch: `feat/toast-tag`.
+
+## Session note: 2026-12-01 (downloads)
+
+- Built `src/download.rs`: file download support. Before, a click on the download control did nothing, because the navigation rules cancelled the `blob:` URL. Now `open_if_external` permits a `blob:` URL with the origin `https://web.whatsapp.com`, and the webview has a download-started handler and a download-completed handler. `Cargo.toml`: the `windows` crate has more features (`Win32_System_Com`, `Win32_UI_Shell`, `Win32_UI_Shell_Common`, `Win32_Foundation`). No new crate.
+- First version: automatic save in the Downloads folder with a ` (1)` suffix. The review failed it on one medium finding (a file name with `:` addressed an alternate data stream of an existing file) and 4 low findings. The builder fixed all 5 and the recheck passed.
+- The user tested it with a real login and saw nothing happen. A run with temporary log lines (now removed) showed that the files were in the Downloads folder, but the app gave no sign. The log also showed that WhatsApp Web clicks an anchor with a `blob:` URL, the handler gets that URL, and WebView2 honours the path that the handler sets.
+- The user asked for a dialog. Second version: the app shows the `Save As` dialog (`IFileSaveDialog`), owned by the main window, for a permitted download. The dialog has the cleaned name, starts in the Downloads folder, then keeps the last folder. A cancel refuses the download. The app adds no ` (1)` suffix, and the dialog asks before it replaces a file. A dialog error or a failed download writes one line to stderr.
+- The review passed with 3 low findings. The orchestrator fixed one after the review: a failure of `SetDefaultFolder` no longer stops the download. The refuter did not see this edit. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo build --release` pass.
+- The user has not tested the dialog by hand. The hand test is open in `TODO.md`. Branch: `feat/downloads`.

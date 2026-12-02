@@ -13,6 +13,8 @@ This is an unofficial wrapper. It has no relation to WhatsApp or Meta.
 - The login survives a restart. You scan the QR code only one time.
 - Links to other sites open in your default browser.
 - A second start shows the window of the app that already runs.
+- A download from WhatsApp Web (for example a PDF) shows the Windows "Save As" dialog. The dialog has the file name filled in. You select the folder and the name. If the file exists, the dialog asks before it replaces the file.
+- A cancel in the dialog cancels the download. The app refuses a download that does not come from WhatsApp.
 - The release executable is one file of about 1.5 MB. It opens no console window.
 
 ## Prerequisites
@@ -103,6 +105,7 @@ graph LR
 | Navigation to `web.whatsapp.com`, `*.whatsapp.com`, `*.whatsapp.net` | Stays in the window.          |
 | Navigation to a different `http` or `https` host                     | Opens in the default browser. |
 | A link that asks for a new window (`http` or `https`, each host)     | Opens in the default browser. |
+| A `blob:` URL with the origin `https://web.whatsapp.com`             | Permitted, for downloads.     |
 | Other schemes (`file:`, `javascript:`, `blob:` in a new window)      | Blocked.                      |
 
 ## Development
@@ -128,7 +131,7 @@ The project has no unit tests. It targets Windows only.
 
 ## Limits
 
-The main flows passed a manual test with a real WhatsApp login on 2026-12-01. The known limits and the open items are in [TODO.md](TODO.md).
+The main flows passed a manual test with a real WhatsApp login on 2026-12-01. The download support does not yet have a manual test. The known limits and the open items are in [TODO.md](TODO.md).
 
 ## Disclaimer
 

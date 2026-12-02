@@ -37,9 +37,20 @@ Toast tag and `close()` (branch `feat/toast-tag`). No run test was possible, bec
 
 - [x] Two-instance run test with the release build (2026-12-01): the second start exited with code 0 in 54 ms. The hidden window of the first instance came to the foreground. One process stayed.
 
+Downloads (branch `feat/downloads`). The user has not tested this yet.
+
+- [ ] Hand test of the `Save As` dialog with a real login: save with the default name, change the name and the folder, cancel, save over an existing file and confirm the prompt, and a second download after a cancel.
+- [ ] For a dot-file such as `.env`, the dialog uses the text after the dot as the extension and the filter.
+- [ ] Unverified: the code does not initialize COM itself and depends on the COM state of the UI thread. If COM is not available, the app refuses the download with one stderr line.
+- [ ] Unverified: the behaviour of a tray "Quit" or a second download click while the dialog is open.
+- [ ] The navigation rule now also permits a top-level navigation to a WhatsApp blob. If such a blob opens in the main frame (image, PDF, HTML), the window leaves the chat UI and has no back control. Not verified.
+- [ ] Low: the reserved-name list leaves out `COM0`, `LPT0` and the superscript forms (`COM¹`-`COM³`, `LPT¹`-`LPT³`).
+- [ ] Low: the length limit counts Unicode characters, but NTFS limits a name to 255 UTF-16 units. A long name of characters outside the BMP (for example emoji) can still fail.
+- [ ] A failed download after the dialog shows no message to the user. In the release build, stderr is not visible.
+
 ## Deploy and ops
 
-- No SQL, env var, or migration step. Build the new executable and replace the old one. Stop the old process first (see the note above). This is valid for the toast tag change too.
+- No SQL, env var, or migration step. Build the new executable and replace the old one. Stop the old process first (see the note above). This is valid for the toast tag change and the download change too.
 
 ## Not built
 

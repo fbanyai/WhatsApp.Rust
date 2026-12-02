@@ -11,11 +11,13 @@ use serde_json::Value;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::windows::WindowExtWindows;
 use tao::window::{Icon as WindowIcon, Window, WindowBuilder};
 use toast::Toasts;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon as TrayImage, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use url::Url;
+use windows::Win32::Foundation::HWND;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, HANDLE};
 use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent,
@@ -29,6 +31,7 @@ use winreg::enums::HKEY_CURRENT_USER;
 use wry::http::Request;
 use wry::{NewWindowResponse, WebContext, WebViewBuilder};
 
+mod download;
 mod toast;
 
 const APP_NAME: &str = "WhatsApp";
@@ -167,6 +170,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         )?))
         .build(&event_loop)?;
 
+    let owner = HWND(window.hwnd() as *mut _);
     let mut web_context = WebContext::new(Some(data_dir));
     let ipc_proxy = proxy.clone();
     let title_proxy = proxy.clone();
@@ -178,6 +182,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             let _ = title_proxy.send_event(UserEvent::TitleChanged(title));
         })
         .with_navigation_handler(|url| open_if_external(&url))
+        .with_download_started_handler(move |url, path| download::on_started(owner, url, path))
+        .with_download_completed_handler(download::on_completed)
         .with_new_window_req_handler(|url, _features| {
             open_in_browser(&url);
             NewWindowResponse::Deny
@@ -290,8 +296,9 @@ fn open_if_external(url: &str) -> bool {
     let Ok(parsed) = Url::parse(url) else {
         return false;
     };
-    if matches!(parsed.scheme(), "https" | "http")
-        && parsed.host_str().is_some_and(is_whatsapp_host)
+    if (matches!(parsed.scheme(), "https" | "http")
+        && parsed.host_str().is_some_and(is_whatsapp_host))
+        || download::is_page_blob(&parsed)
     {
         return true;
     }
